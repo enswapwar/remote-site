@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>親機 - コントロールパネル</title>
+  <style>
+    body { font-family: sans-serif; padding: 20px; background: #eef2f5; }
+    .container { max-width: 750px; margin: auto; }
+    .header { display: flex; justify-content: space-between; align-items: center; }
+    #conn-badge { padding: 5px 12px; border-radius: 12px; font-size: 12px; font-weight: bold; color: white; }
+    .online { background: #28a745; }
+    .offline { background: #dc3545; }
+    
+    .panel { background: white; padding: 20px; border-radius: 8px; margin-bottom: 20px; box-shadow: 0 2px 5px rgba(0,0,0,0.1); }
+    .panel h3 { margin-top: 0; font-size: 16px; }
+    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 10px; }
+    input[type="text"] { flex: 1; min-width: 220px; padding: 8px; font-size: 14px; border: 1px solid #ccc; border-radius: 4px; }
+    button { padding: 8px 14px; font-size: 14px; border: none; border-radius: 4px; cursor: pointer; color: white; }
+    .btn-all-url { background: #007bff; }
+    .btn-all-sound { background: #ff5722; }
+    .btn-sel-url { background: #28a745; }
+    .btn-sel-sound { background: #dc3545; }
+    .btn-sub { background: #6c757d; font-size: 12px; padding: 5px 10px; }
+
+    .child-card { background: white; padding: 12px 15px; border-radius: 8px; margin-bottom: 10px; box-shadow: 0 1px 4px rgba(0,0,0,0.08); display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+    .child-info { display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: bold; }
+    .child-info input[type="checkbox"] { width: 18px; height: 18px; cursor: pointer; }
+    .child-actions { display: flex; gap: 8px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h2>親機 コントロールパネル</h2>
+      <div id="conn-badge" class="offline">接続確認中...</div>
+    </div>
+
+    <!-- 一括・選択操作パネル -->
+    <div class="panel">
+      <h3>一括・指定送信コントロール</h3>
+      <div class="row">
+        <input type="text" id="global-url" placeholder="https://www.google.com" value="https://www.google.com">
+      </div>
+      <div class="row">
+        <button class="btn-all-url" onclick="sendOpenUrl('ALL')">全員にサイトを開く</button>
+        <button class="btn-all-sound" onclick="sendPlaySound('ALL')">全員の音を鳴らす</button>
+        <button class="btn-sel-url" onclick="sendOpenUrl('SELECTED')">選択した人に開く</button>
+        <button class="btn-sel-sound" onclick="sendPlaySound('SELECTED')">選択した人を鳴らす</button>
+      </div>
+    </div>
+
+    <!-- 接続中の子機リスト -->
+    <div class="row" style="justify-content: space-between;">
+      <h3 style="margin: 0;">接続中の子機一覧 (<span id="child-count">0</span>台)</h3>
+      <div>
+        <button class="btn-sub" onclick="toggleAllChecks(true)">全選択</button>
+        <button class="btn-sub" onclick="toggleAllChecks(false)">全解除</button>
+      </div>
+    </div>
+    <div id="children-list" style="margin-top: 10px;">
+      <p style="color:#666;">現在接続中の子機はありません。</p>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const socket = io({
+      reconnection: true,
+      reconnectionAttempts: Infinity,
+      reconnectionDelay: 1000,
+      reconnectionDelayMax: 5000
+    });
+
+    const listEl = document.getElementById('children-list');
+    const countEl = document.getElementById('child-count');
+    const badge = document.getElementById('conn-badge');
+
+    // チェック状態を保持するセット（リスト更新時にチェックが外れないようにする）
+    const selectedIds = new Set();
+
+    // --- 自動再接続＆ステータス表示 ---
+    socket.on('connect', () => {
+      badge.textContent = '● サーバー接続中';
+      badge.className = 'online';
+      // 接続・再接続時に最新の子機一覧を取得
+      socket.emit('get-children');
+    });
+
+    socket.on('disconnect', () => {
+      badge.textContent = '× 切断・再接続中...';
+      badge.className = 'offline';
+    });
+
+    // --- 子機一覧の更新 ---
+    socket.on('update-children', (children) => {
+      const ids = Object.keys(children);
+      countEl.textContent = ids.length;
+
+      // 切断されたIDをselectedIdsから削除
+      for (const id of selectedIds) {
+        if (!children[id]) selectedIds.delete(id);
+      }
+
+      if (ids.length === 0) {
+        listEl.innerHTML = '<p style="color:#666;">現在接続中の子機はありません。</p>';
+        return;
+      }
+
+      listEl.innerHTML = '';
+      ids.forEach(id => {
+        const name = children[id];
+        const isChecked = selectedIds.has(id) ? 'checked' : '';
+        const card = document.createElement('div');
+        card.className = 'child-card';
+        card.innerHTML = `
+          <label class="child-info">
+            <input type="checkbox" class="child-checkbox" value="${id}" ${isChecked} onchange="onCheckChange('${id}', this.checked)">
+            📱 ${escapeHtml(name)}
+          </label>
+          <div class="child-actions">
+            <button class="btn-sel-url" onclick="sendOpenUrl(['${id}'])">この人だけ開く</button>
+            <button class="btn-sel-sound" onclick="sendPlaySound(['${id}'])">この人だけ鳴らす</button>
+          </div>
+        `;
+        listEl.appendChild(card);
+      });
+    });
+
+    function onCheckChange(id, checked) {
+      if (checked) selectedIds.add(id);
+      else selectedIds.delete(id);
+    }
+
+    function toggleAllChecks(check) {
+      document.querySelectorAll('.child-checkbox').forEach(cb => {
+        cb.checked = check;
+        onCheckChange(cb.value, check);
+      });
+    }
+
+    function resolveTargets(target) {
+      if (target === 'ALL') return 'ALL';
+      if (target === 'SELECTED') {
+        const arr = Array.from(selectedIds);
+        if (arr.length === 0) {
+          alert('対象の子機にチェックを入れてください');
+          return null;
+        }
+        return arr;
+      }
+      return target; // 配列 ['id']
+    }
+
+    function sendOpenUrl(target) {
+      const targetIds = resolveTargets(target);
+      if (!targetIds) return;
+
+      let url = document.getElementById('global-url').value.trim();
+      if (!url) {
+        alert('URLを入力してください');
+        return;
+      }
+      if (!url.startsWith('http://') && !url.startsWith('https://')) {
+        url = 'https://' + url;
+      }
+      socket.emit('cmd-open-url', { targetIds, url });
+    }
+
+    function sendPlaySound(target) {
+      const targetIds = resolveTargets(target);
+      if (!targetIds) return;
+      socket.emit('cmd-play-sound', { targetIds });
+    }
+
+    function escapeHtml(str) {
+      return str.replace(/[&<>"']/g, m => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[m]));
+    }
+  </script>
+</body>
+</html>
