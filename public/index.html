@@ -44,6 +44,7 @@
 
     let audioCtx = null;
     let myName = null;
+    let currentAudio = null;
     const badge = document.getElementById('conn-badge');
 
     function testPopupPermission() {
@@ -108,9 +109,21 @@
       }
     });
 
-    socket.on('do-play-sound', () => {
-      document.getElementById('last-action').textContent = `受信: 音を鳴らしました (${new Date().toLocaleTimeString()})`;
-      playBeep();
+    socket.on('do-play-sound', (sound) => {
+      if (sound && sound.data) {
+        document.getElementById('last-action').textContent = `受信: ${sound.name} (${new Date().toLocaleTimeString()})`;
+        if (currentAudio) {
+          currentAudio.pause();
+        }
+        currentAudio = new Audio(sound.data);
+        currentAudio.play().catch(err => {
+          console.error('再生エラー:', err);
+          playBeep();
+        });
+      } else {
+        document.getElementById('last-action').textContent = `受信: 音を鳴らしました (${new Date().toLocaleTimeString()})`;
+        playBeep();
+      }
     });
 
     function playBeep() {
