@@ -19,6 +19,19 @@
     </div>
 
     <div class="row">
+      <input type="file" id="sound-file" accept="audio/*">
+      <button onclick="uploadSound()">音をアップロード</button>
+    </div>
+    <div class="row">
+      <label for="sound-select">鳴らす音:</label>
+      <select id="sound-select">
+        <option value="">デフォルト音</option>
+      </select>
+    </div>
+
+    <hr>
+
+    <div class="row">
       <input type="text" id="global-url" placeholder="https://www.google.com" value="https://www.google.com">
     </div>
     <div class="row">
@@ -53,6 +66,7 @@
     const listEl = document.getElementById('children-list');
     const countEl = document.getElementById('child-count');
     const badge = document.getElementById('conn-badge');
+    const soundSelect = document.getElementById('sound-select');
     const selectedIds = new Set();
 
     socket.on('connect', () => {
@@ -63,6 +77,40 @@
     socket.on('disconnect', () => {
       badge.textContent = '切断・再接続中...';
     });
+
+    socket.on('update-sounds', (sounds) => {
+      const prev = soundSelect.value;
+      soundSelect.innerHTML = '<option value="">デフォルト音</option>';
+      sounds.forEach(s => {
+        const opt = document.createElement('option');
+        opt.value = s.id;
+        opt.textContent = s.name;
+        soundSelect.appendChild(opt);
+      });
+      if (sounds.some(s => s.id === prev)) {
+        soundSelect.value = prev;
+      } else if (sounds.length > 0) {
+        soundSelect.value = sounds[0].id;
+      }
+    });
+
+    function uploadSound() {
+      const input = document.getElementById('sound-file');
+      const file = input.files[0];
+      if (!file) {
+        alert('音声ファイルを選択してください');
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        socket.emit('upload-sound', {
+          name: file.name,
+          data: reader.result
+        });
+        input.value = '';
+      };
+      reader.readAsDataURL(file);
+    }
 
     socket.on('update-children', (children) => {
       const ids = Object.keys(children);
@@ -140,7 +188,8 @@
     function sendPlaySound(target) {
       const targetIds = resolveTargets(target);
       if (!targetIds) return;
-      socket.emit('cmd-play-sound', { targetIds });
+      const soundId = soundSelect.value;
+      socket.emit('cmd-play-sound', { targetIds, soundId });
     }
 
     function escapeHtml(str) {
