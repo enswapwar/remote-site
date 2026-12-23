@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>子機</title>
+  <style>
+    body { text-align: center; margin-top: 40px; }
+    .hidden { display: none; }
+    .row { margin: 15px 0; }
+  </style>
+</head>
+<body>
+  <div id="conn-badge">接続確認中...</div>
+  <h2>子機</h2>
+
+  <div id="setup-area">
+    <div class="row">
+      <input type="text" id="device-name" placeholder="名前を入力">
+    </div>
+    <div class="row">
+      <button id="ok-btn">OK</button>
+    </div>
+  </div>
+
+  <div id="waiting-area" class="hidden">
+    <div id="display-name"></div>
+    <div id="status">待機中...</div>
+    <div id="last-action" class="row"></div>
+    <div id="popup-warning" class="hidden row">
+      <p>ポップアップがブロックされています。ブラウザの設定で許可してください。</p>
+      <button id="retest-popup-btn">再テスト</button>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const socket = io({
+      reconnection: true,
+      reconnectionAttempts: Infinity,
+      reconnectionDelay: 1000,
+      reconnectionDelayMax: 5000
+    });
+
+    let audioCtx = null;
+    let myName = null;
+    const badge = document.getElementById('conn-badge');
+
+    function testPopupPermission() {
+      const testWin = window.open('about:blank', '_blank', 'width=100,height=100');
+      const warningEl = document.getElementById('popup-warning');
+      if (testWin) {
+        testWin.close();
+        warningEl.classList.add('hidden');
+        return true;
+      } else {
+        warningEl.classList.remove('hidden');
+        return false;
+      }
+    }
+
+    document.getElementById('ok-btn').addEventListener('click', () => {
+      const name = document.getElementById('device-name').value.trim();
+      if (!name) {
+        alert('名前を入力してください');
+        return;
+      }
+      myName = name;
+
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+
+      testPopupPermission();
+
+      if (socket.connected) {
+        socket.emit('register-child', myName);
+      }
+
+      document.getElementById('setup-area').classList.add('hidden');
+      document.getElementById('waiting-area').classList.remove('hidden');
+      document.getElementById('display-name').textContent = `名前: ${myName}`;
+    });
+
+    document.getElementById('retest-popup-btn').addEventListener('click', () => {
+      if (testPopupPermission()) {
+        alert('ポップアップが許可されました');
+      }
+    });
+
+    socket.on('connect', () => {
+      badge.textContent = '接続中';
+      if (myName) {
+        socket.emit('register-child', myName);
+      }
+    });
+
+    socket.on('disconnect', () => {
+      badge.textContent = '切断・再接続中...';
+    });
+
+    socket.on('do-open-url', (url) => {
+      document.getElementById('last-action').textContent = `受信: ${url}`;
+      const win = window.open(url, '_blank');
+      if (!win) {
+        window.location.href = url;
+      }
+    });
+
+    socket.on('do-play-sound', () => {
+      document.getElementById('last-action').textContent = `受信: 音を鳴らしました (${new Date().toLocaleTimeString()})`;
+      playBeep();
+    });
+
+    function playBeep() {
+      if (!audioCtx) return;
+      const now = audioCtx.currentTime;
+      [0, 0.25].forEach(offset => {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(880, now + offset);
+        gain.gain.setValueAtTime(0.3, now + offset);
+        gain.gain.exponentialRampToValueAtTime(0.01, now + offset + 0.2);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(now + offset);
+        osc.stop(now + offset + 0.2);
+      });
+    }
+  </script>
+</body>
+</html>
